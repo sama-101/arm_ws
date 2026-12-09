@@ -1,0 +1,130 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="arm">
+
+  <xacro:arg name="sim" default="false"/>
+  <xacro:arg name="controllers_file" default=""/>
+
+  <!-- Dimensions in metres. lab:=1 is Assignment 1, lab:=3 is the Lab 3 figure -->
+  <xacro:arg name="lab" default="1"/>
+  <xacro:property name="lab" value="$(arg lab)"/>
+  <xacro:property name="base_h" value="${0.071 if lab == 3 else 0.08}"/>
+  <xacro:property name="l1" value="${0.10 if lab == 3 else 0.12}"/>
+  <xacro:property name="l2" value="${0.128 if lab == 3 else 0.15}"/>
+  <xacro:property name="l3" value="${0.07 if lab == 3 else 0.09}"/>
+  <xacro:property name="ee" value="${0.11 if lab == 3 else 0.06}"/>
+  <xacro:property name="palm_h" value="0.02"/>
+  <xacro:property name="finger_h" value="${ee - palm_h}"/>
+  <xacro:property name="limit" value="1.5708"/>
+
+  <material name="dark"><color rgba="0.2 0.2 0.2 1"/></material>
+  <material name="blue"><color rgba="0.1 0.4 0.8 1"/></material>
+  <material name="orange"><color rgba="0.95 0.55 0.1 1"/></material>
+
+  <!-- A box link whose bottom face sits on the link origin -->
+  <xacro:macro name="box_link" params="name mass sx sy sz color">
+    <link name="${name}">
+      <visual>
+        <origin xyz="0 0 ${sz/2}" rpy="0 0 0"/>
+        <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
+        <material name="${color}"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 ${sz/2}" rpy="0 0 0"/>
+        <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0 0 ${sz/2}" rpy="0 0 0"/>
+        <mass value="${mass}"/>
+        <inertia ixx="${mass*(sy*sy+sz*sz)/12 + 0.00001}" ixy="0" ixz="0"
+                 iyy="${mass*(sx*sx+sz*sz)/12 + 0.00001}" iyz="0"
+                 izz="${mass*(sx*sx+sy*sy)/12 + 0.00001}"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+
+  <xacro:macro name="arm_joint" params="name parent child z axis">
+    <joint name="${name}" type="revolute">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <origin xyz="0 0 ${z}" rpy="0 0 0"/>
+      <axis xyz="${axis}"/>
+      <limit lower="${-limit}" upper="${limit}" effort="10.0" velocity="2.0"/>
+      <dynamics damping="0.1" friction="0.0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="position_joint" params="name">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:box_link name="base_link"    mass="0.8"  sx="0.10" sy="0.10" sz="${base_h}" color="dark"/>
+  <xacro:box_link name="link1"        mass="0.15" sx="0.04" sy="0.04" sz="${l1}"     color="blue"/>
+  <xacro:box_link name="link2"        mass="0.12" sx="0.03" sy="0.03" sz="${l2}"     color="orange"/>
+  <xacro:box_link name="link3"        mass="0.08" sx="0.025" sy="0.025" sz="${l3}"   color="blue"/>
+  <xacro:box_link name="end_effector" mass="0.05" sx="0.025" sy="0.05" sz="${palm_h}" color="dark"/>
+  <xacro:box_link name="left_finger"  mass="0.01" sx="0.015" sy="0.006" sz="${finger_h}" color="orange"/>
+  <xacro:box_link name="right_finger" mass="0.01" sx="0.015" sy="0.006" sz="${finger_h}" color="orange"/>
+  <xacro:box_link name="tool_tip"     mass="0.001" sx="0.002" sy="0.002" sz="0.002"  color="dark"/>
+
+  <!-- joint1 turns the base, joints 2 to 4 bend the arm -->
+  <xacro:arm_joint name="joint1" parent="base_link" child="link1"        z="${base_h}" axis="0 0 1"/>
+  <xacro:arm_joint name="joint2" parent="link1"     child="link2"        z="${l1}"     axis="0 1 0"/>
+  <xacro:arm_joint name="joint3" parent="link2"     child="link3"        z="${l2}"     axis="0 1 0"/>
+  <xacro:arm_joint name="joint4" parent="link3"     child="end_effector" z="${l3}"     axis="0 1 0"/>
+
+  <!-- Gripper, 0.0 is closed and 0.015 is open -->
+  <joint name="left_finger_joint" type="prismatic">
+    <parent link="end_effector"/>
+    <child link="left_finger"/>
+    <origin xyz="0 0.003 ${palm_h}" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0.0" upper="0.015" effort="5.0" velocity="0.1"/>
+  </joint>
+  <joint name="right_finger_joint" type="prismatic">
+    <parent link="end_effector"/>
+    <child link="right_finger"/>
+    <origin xyz="0 -0.003 ${palm_h}" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="0.015" effort="5.0" velocity="0.1"/>
+  </joint>
+
+  <joint name="tool_tip_joint" type="fixed">
+    <parent link="end_effector"/>
+    <child link="tool_tip"/>
+    <origin xyz="0 0 ${ee}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Simulation only -->
+  <xacro:if value="$(arg sim)">
+    <link name="world"/>
+    <joint name="world_joint" type="fixed">
+      <parent link="world"/>
+      <child link="base_link"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <ros2_control name="IgnitionSystem" type="system">
+      <hardware>
+        <plugin>ign_ros2_control/IgnitionSystem</plugin>
+      </hardware>
+      <xacro:position_joint name="joint1"/>
+      <xacro:position_joint name="joint2"/>
+      <xacro:position_joint name="joint3"/>
+      <xacro:position_joint name="joint4"/>
+      <xacro:position_joint name="left_finger_joint"/>
+      <xacro:position_joint name="right_finger_joint"/>
+    </ros2_control>
+
+    <gazebo>
+      <plugin filename="ign_ros2_control-system" name="ign_ros2_control::IgnitionROS2ControlPlugin">
+        <parameters>$(arg controllers_file)</parameters>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+</robot>
